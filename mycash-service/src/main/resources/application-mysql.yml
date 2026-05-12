@@ -1,0 +1,13 @@
+# ==============================================================================
+# Profile: mysql — 数据源（表结构见 classpath:schema.sql / db/init-mysql.sql）
+#
+# 使用：--spring.profiles.active=mysql
+# 示例：mvn spring-boot:run -Dspring-boot.run.profiles=mysql
+# ==============================================================================
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/mycash?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true
+    username: root
+    password: 123456Aa
+    driver-class-name: com.mysql.cj.jdbc.Driver

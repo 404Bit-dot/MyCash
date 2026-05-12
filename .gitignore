@@ -1,0 +1,32 @@
+# Maven (Java backend)
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node / Vite (frontend)
+node_modules/
+dist/
+dist-ssr/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/extensions.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs & local secrets — do not commit real keys
+*.log
+.env
+.env.local
+.env.*.local
+*.local.yml
+
+# Eclipse (optional)
+.project
+.classpath
+.settings/

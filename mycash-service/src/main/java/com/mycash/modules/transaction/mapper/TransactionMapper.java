@@ -1,0 +1,40 @@
+package com.mycash.modules.transaction.mapper;
+
+import java.util.List;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import com.mycash.modules.transaction.entity.Transaction;
+
+@Mapper
+public interface TransactionMapper {
+
+    int insert(Transaction row);
+
+    int update(Transaction row);
+
+    int deleteByIdAndUserId(@Param("id") long id, @Param("userId") long userId);
+
+    Transaction selectByIdAndUserId(@Param("id") long id, @Param("userId") long userId);
+
+    int countByUserIdAndTransactionNo(@Param("userId") long userId, @Param("transactionNo") String transactionNo);
+
+    List<Transaction> selectPage(
+            @Param("userId") long userId,
+            @Param("source") String source,
+            @Param("direction") String direction,
+            @Param("from") java.time.Instant from,
+            @Param("to") java.time.Instant to,
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("limit") int limit);
+
+    int countPage(
+            @Param("userId") long userId,
+            @Param("source") String source,
+            @Param("direction") String direction,
+            @Param("from") java.time.Instant from,
+            @Param("to") java.time.Instant to,
+            @Param("keyword") String keyword);
+}

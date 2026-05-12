@@ -1,0 +1,14 @@
+# ==============================================================================
+# Profile: test — 内存 H2 + 测试 JWT（其余继承 application.yml）
+# ==============================================================================
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:test_mycash;DB_CLOSE_DELAY=-1;MODE=MySQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+mycash:
+  jwt:
+    secret: "test-jwt-secret-must-be-long-enough-32bytes"

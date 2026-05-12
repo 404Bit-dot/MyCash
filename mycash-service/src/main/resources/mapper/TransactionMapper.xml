@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mycash.modules.transaction.mapper.TransactionMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO transactions (user_id, source, transaction_no, transaction_time, category_id,
+                                  counterparty, description, amount, direction, status, raw_data, created_at)
+        VALUES (#{userId}, #{source}, #{transactionNo}, #{transactionTime}, #{categoryId},
+                #{counterparty}, #{description}, #{amount}, #{direction}, #{status}, #{rawData}, #{createdAt})
+    </insert>
+
+    <update id="update">
+        UPDATE transactions
+        <set>
+            <if test="transactionTime != null">transaction_time = #{transactionTime},</if>
+            <if test="categoryId != null">category_id = #{categoryId},</if>
+            <if test="counterparty != null">counterparty = #{counterparty},</if>
+            <if test="description != null">description = #{description},</if>
+            <if test="amount != null">amount = #{amount},</if>
+            <if test="direction != null">direction = #{direction},</if>
+            <if test="status != null">status = #{status},</if>
+        </set>
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <delete id="deleteByIdAndUserId">
+        DELETE FROM transactions WHERE id = #{id} AND user_id = #{userId}
+    </delete>
+
+    <select id="selectByIdAndUserId" resultType="com.mycash.modules.transaction.entity.Transaction">
+        SELECT id,
+               user_id,
+               source,
+               transaction_no,
+               transaction_time,
+               category_id,
+               counterparty,
+               description,
+               amount,
+               direction,
+               status,
+               raw_data,
+               created_at
+        FROM transactions
+        WHERE id = #{id}
+          AND user_id = #{userId}
+    </select>
+
+    <select id="countByUserIdAndTransactionNo" resultType="int">
+        SELECT COUNT(*)
+        FROM transactions
+        WHERE user_id = #{userId}
+          AND transaction_no = #{transactionNo}
+    </select>
+
+    <sql id="pageWhere">
+        WHERE user_id = #{userId}
+        <if test="source != null and source != ''">
+            AND source = #{source}
+        </if>
+        <if test="direction != null and direction != ''">
+            AND direction = #{direction}
+        </if>
+        <if test="from != null">
+            AND transaction_time &gt;= #{from}
+        </if>
+        <if test="to != null">
+            AND transaction_time &lt;= #{to}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            counterparty LIKE CONCAT('%', #{keyword}, '%')
+            OR description LIKE CONCAT('%', #{keyword}, '%')
+            OR transaction_no LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="selectPage" resultType="com.mycash.modules.transaction.entity.Transaction">
+        SELECT id,
+               user_id,
+               source,
+               transaction_no,
+               transaction_time,
+               category_id,
+               counterparty,
+               description,
+               amount,
+               direction,
+               status,
+               raw_data,
+               created_at
+        FROM transactions
+        <include refid="pageWhere"/>
+        ORDER BY transaction_time DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPage" resultType="int">
+        SELECT COUNT(*)
+        FROM transactions
+        <include refid="pageWhere"/>
+    </select>
+</mapper>
