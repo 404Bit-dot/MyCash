@@ -66,6 +66,7 @@ export interface CreateTransactionRequest {
   counterparty?: string
   description?: string
   status?: string
+  categoryId?: number | null
 }
 
 export interface ImportResultResponse {
@@ -73,4 +74,86 @@ export interface ImportResultResponse {
   skippedDuplicate: number
   skippedInvalid: number
   errors: string[]
+}
+
+export interface CategoryResponse {
+  id: number
+  parentId: number | null
+  name: string
+  sortOrder: number
+  system: boolean
+}
+
+export interface StatsOverviewResponse {
+  from: string
+  to: string
+  totalExpense: number
+  totalIncome: number
+  expenseCount: number
+  incomeCount: number
+  net: number
+}
+
+export interface TrendPoint {
+  period: string
+  total: number
+  count: number
+}
+
+export interface TrendSeriesResponse {
+  granularity: string
+  direction: string
+  from: string
+  to: string
+  seriesTotal: number
+  series: TrendPoint[]
+}
+
+export interface CategorySlice {
+  categoryId: number | null
+  name: string
+  total: number
+  count: number
+  percent: number
+}
+
+export interface CategoryBreakdownResponse {
+  direction: string
+  from: string
+  to: string
+  slices: CategorySlice[]
+}
+
+export interface MonthlyAiReportResponse {
+  yearMonth: string
+  content: string
+  generatedAt: string
+  disclaimer: string
+  analysisMode: string
+  modelUsed: string
+  /** 开始生成时服务端时间（ISO-8601） */
+  generationStartedAt: string
+  digestBuildDurationMs: number
+  llmDurationMs: number
+  totalDurationMs: number
+}
+
+export type AiAnalysisMode = 'DEEP' | 'FAST'
+
+export interface AiChatRequestBody {
+  message: string
+  contextMonth?: string | null
+  mode?: AiAnalysisMode | null
+}
+
+export interface AiChatResponse {
+  reply: string
+  generatedAt: string
+  disclaimer: string
+  analysisMode: string
+  modelUsed: string
+  generationStartedAt: string
+  digestBuildDurationMs: number
+  llmDurationMs: number
+  totalDurationMs: number
 }

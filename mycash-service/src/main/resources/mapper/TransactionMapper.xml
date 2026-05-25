@@ -101,4 +101,27 @@
         FROM transactions
         <include refid="pageWhere"/>
     </select>
+
+    <select id="selectTopExpenseByAmount" resultType="com.mycash.modules.transaction.entity.Transaction">
+        SELECT id,
+               user_id,
+               source,
+               transaction_no,
+               transaction_time,
+               category_id,
+               counterparty,
+               description,
+               amount,
+               direction,
+               status,
+               raw_data,
+               created_at
+        FROM transactions
+        WHERE user_id = #{userId}
+          AND direction = 'EXPENSE'
+          AND transaction_time &gt;= #{from}
+          AND transaction_time &lt;= #{to}
+        ORDER BY amount DESC, id DESC
+        LIMIT #{limit}
+    </select>
 </mapper>

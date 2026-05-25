@@ -65,7 +65,7 @@ async function onWechatChange(info: UploadChangeParam) {
     </a-page-header>
 
     <a-typography-paragraph type="secondary">
-      支付宝多为 CSV；微信官方导出多为 <strong>xlsx</strong>（亦支持 CSV）。后端会识别表头行（前有说明文案无妨）。
+      支付宝与微信均支持 <strong>CSV</strong> 与 <strong>xlsx/xls</strong>；支付宝 CSV 可为 UTF-8 或 GBK。后端会识别表头行（前有说明文案无妨）。
     </a-typography-paragraph>
 
     <a-row :gutter="[24, 24]">
@@ -74,7 +74,7 @@ async function onWechatChange(info: UploadChangeParam) {
           <a-spin :spinning="loadingA" tip="导入中…">
             <a-upload-dragger
               name="file"
-              accept=".csv,text/csv"
+              accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
               :multiple="false"
               :before-upload="beforeAlipay"
               :show-upload-list="true"
@@ -83,7 +83,7 @@ async function onWechatChange(info: UploadChangeParam) {
               <p class="ant-upload-drag-icon">
                 <InboxOutlined />
               </p>
-              <p class="ant-upload-text">点击或拖拽 CSV 到此处</p>
+              <p class="ant-upload-text">点击或拖拽 CSV / xlsx / xls 到此处</p>
               <p class="ant-upload-hint">选择文件后立即导入，不会把文件发到第三方</p>
             </a-upload-dragger>
           </a-spin>
@@ -115,7 +115,7 @@ async function onWechatChange(info: UploadChangeParam) {
           <a-spin :spinning="loadingW" tip="导入中…">
             <a-upload-dragger
               name="file"
-              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
               :multiple="false"
               :before-upload="beforeWechat"
               :show-upload-list="true"
@@ -124,8 +124,8 @@ async function onWechatChange(info: UploadChangeParam) {
               <p class="ant-upload-drag-icon">
                 <CloudUploadOutlined />
               </p>
-              <p class="ant-upload-text">点击或拖拽 CSV / xlsx 到此处</p>
-              <p class="ant-upload-hint">微信支付默认导出 xlsx；亦支持 UTF-8 CSV（可含 BOM）</p>
+              <p class="ant-upload-text">点击或拖拽 CSV / xlsx / xls 到此处</p>
+              <p class="ant-upload-hint">微信支付默认导出 xlsx；亦支持 xls、UTF-8 CSV（可含 BOM）</p>
             </a-upload-dragger>
           </a-spin>
           <template v-if="resultW">

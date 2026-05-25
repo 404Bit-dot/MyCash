@@ -14,6 +14,8 @@ const selectedKeys = computed(() => {
   const p = route.path
   if (p.startsWith('/transactions/import')) return ['/transactions/import']
   if (p.startsWith('/transactions')) return ['/transactions']
+  if (p.startsWith('/stats')) return ['/stats']
+  if (p.startsWith('/ai')) return ['/ai']
   if (p === '/login') return ['/login']
   if (p === '/register') return ['/register']
   return ['/']
@@ -52,6 +54,8 @@ function onUserMenuClick({ key }: { key: string | number }) {
           </template>
           <template v-else>
             <a-menu-item key="/transactions">消费流水</a-menu-item>
+            <a-menu-item key="/stats">统计分析</a-menu-item>
+            <a-menu-item key="/ai">AI 分析</a-menu-item>
             <a-menu-item key="/transactions/import">导入 CSV</a-menu-item>
           </template>
         </a-menu>

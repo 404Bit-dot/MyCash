@@ -23,6 +23,18 @@ const router = createRouter({
       meta: { guestOnly: true },
     },
     {
+      path: '/stats',
+      name: 'stats',
+      component: () => import('../views/StatsView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/ai',
+      name: 'aiInsights',
+      component: () => import('../views/AiInsightsView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/transactions',
       name: 'transactions',
       component: () => import('../views/TransactionsView.vue'),

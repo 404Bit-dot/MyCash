@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mycash.modules.stats.mapper.StatsMapper">
+
+    <select id="selectStatsRaw" resultType="com.mycash.modules.stats.entity.StatsRawRow">
+        SELECT t.transaction_time AS transactionTime,
+               t.amount           AS amount,
+               t.category_id      AS categoryId,
+               t.direction        AS direction,
+               c.name             AS categoryName
+        FROM transactions t
+                 LEFT JOIN categories c ON c.id = t.category_id
+        WHERE t.user_id = #{userId}
+          AND t.transaction_time &gt;= #{from}
+          AND t.transaction_time &lt;= #{to}
+        <if test="direction != null and direction != ''">
+            AND t.direction = #{direction}
+        </if>
+        ORDER BY t.transaction_time
+    </select>
+</mapper>

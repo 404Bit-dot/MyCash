@@ -6,7 +6,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getApiMessage } from '../lib/apiError'
+import { fetchCategories } from '../lib/categoriesApi'
 import { fetchTransaction, updateTransaction } from '../lib/transactionsApi'
+import type { CategoryResponse } from '../types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,26 +17,32 @@ const id = computed(() => Number(route.params.id))
 const loading = ref(true)
 const error = ref('')
 const txTime = ref<Dayjs | null>(null)
+const categories = ref<CategoryResponse[]>([])
 const form = reactive({
   direction: 'EXPENSE',
   amount: null as number | null,
   counterparty: '',
   description: '',
   status: '',
+  categoryId: null as number | null,
 })
 const submitting = ref(false)
+const originalCategoryId = ref<number | null>(null)
 
 onMounted(async () => {
   loading.value = true
   error.value = ''
   try {
-    const r = await fetchTransaction(id.value)
+    const [r, cats] = await Promise.all([fetchTransaction(id.value), fetchCategories()])
+    categories.value = cats
     txTime.value = dayjs(r.transactionTime)
     form.direction = r.direction
     form.amount = r.amount
     form.counterparty = r.counterparty ?? ''
     form.description = r.description ?? ''
     form.status = r.status ?? ''
+    form.categoryId = r.categoryId ?? null
+    originalCategoryId.value = r.categoryId ?? null
   } catch (e) {
     error.value = getApiMessage(e)
   } finally {
@@ -53,14 +61,20 @@ async function onSubmit() {
   }
   submitting.value = true
   try {
-    await updateTransaction(id.value, {
+    const payload: Parameters<typeof updateTransaction>[1] = {
       transactionTime: txTime.value.toISOString(),
       direction: form.direction as 'INCOME' | 'EXPENSE' | 'NEUTRAL',
       amount: form.amount,
       counterparty: form.counterparty,
       description: form.description,
       status: form.status || undefined,
-    })
+    }
+    if (form.categoryId != null) {
+      payload.categoryId = form.categoryId
+    } else if (originalCategoryId.value != null) {
+      payload.clearCategory = true
+    }
+    await updateTransaction(id.value, payload)
     message.success('已保存')
     await router.push({ name: 'transactions' })
   } catch (e) {
@@ -88,6 +102,15 @@ async function onSubmit() {
               <a-select-option value="INCOME">收入</a-select-option>
               <a-select-option value="NEUTRAL">不计收支</a-select-option>
             </a-select>
+          </a-form-item>
+          <a-form-item label="分类">
+            <a-select
+              v-model:value="form.categoryId"
+              allow-clear
+              placeholder="未分类"
+              style="width: 100%"
+              :options="categories.map((c) => ({ value: c.id, label: c.name }))"
+            />
           </a-form-item>
           <a-form-item label="金额" required>
             <a-input-number v-model:value="form.amount" :min="0" :step="0.01" style="width: 100%" />

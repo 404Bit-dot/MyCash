@@ -27,6 +27,17 @@ CREATE TABLE IF NOT EXISTS users (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS categories (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    parent_id BIGINT NULL,
+    name VARCHAR(64) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_system TINYINT(1) NOT NULL DEFAULT 1,
+    PRIMARY KEY (id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS transactions (
     id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
@@ -48,3 +59,17 @@ CREATE TABLE IF NOT EXISTS transactions (
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO categories (id, parent_id, name, sort_order, is_system) VALUES
+(1, NULL, '餐饮美食', 1, 1),
+(2, NULL, '交通出行', 2, 1),
+(3, NULL, '购物消费', 3, 1),
+(4, NULL, '居家生活', 4, 1),
+(5, NULL, '充值缴费', 5, 1),
+(6, NULL, '休闲娱乐', 6, 1),
+(7, NULL, '医疗健康', 7, 1),
+(8, NULL, '教育培训', 8, 1),
+(9, NULL, '投资理财', 9, 1),
+(10, NULL, '互助保障', 10, 1),
+(11, NULL, '公益捐赠', 11, 1),
+(12, NULL, '其他', 99, 1);

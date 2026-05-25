@@ -1,29 +1,26 @@
-# ==============================================================================
-# MyCash — 全环境通用配置（local / mysql / test 均会先加载本文件，profile 文件再叠加覆盖）
-#
-# 默认 profile：mysql（数据写入本机 MySQL，与日常开发一致）
-# 无 MySQL、仅快速试 API 时：启动前设置 SPRING_PROFILES_ACTIVE=local（使用内存 H2，重启后数据清空）
-# ==============================================================================
-
 spring:
   application:
     name: mycash
   profiles:
-    active: ${SPRING_PROFILES_ACTIVE:mysql}
-  sql:
-    init:
-      mode: always
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  config:
+    import: optional:classpath:application-secrets.local.yml
   servlet:
     multipart:
       max-file-size: 25MB
       max-request-size: 30MB
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      chat:
+        options:
+          model: ${OPENAI_MODEL:gpt-4o-mini}
+          temperature: 0.45
 
 server:
   port: ${SERVER_PORT:8080}
 
-# ------------------------------------------------------------------------------
-# Actuator：/actuator/health、/actuator/info（Knife4j / 业务接口与此无关）
-# ------------------------------------------------------------------------------
 management:
   endpoints:
     web:
@@ -33,44 +30,21 @@ management:
     health:
       show-details: when_authorized
 
-# ------------------------------------------------------------------------------
-# 日志（生产可改为 INFO，仅保留 com.mycash 为 DEBUG）
-# ------------------------------------------------------------------------------
-logging:
-  level:
-    root: INFO
-    com.mycash: DEBUG
-
-# ------------------------------------------------------------------------------
-# JWT（@ConfigurationProperties 前缀 mycash.jwt）
-# 生产务必用环境变量 MYCASH_JWT_SECRET，长度建议 ≥ 32 字符（HS256）
-# ------------------------------------------------------------------------------
 mycash:
-  jwt:
-    secret: ${MYCASH_JWT_SECRET:mycash-dev-jwt-secret-change-in-production-32b!}
-    access-expiration-ms: 7200000      # access：2 小时
-    refresh-expiration-ms: 604800000   # refresh：7 天
+  ai:
+    model-deep: ${MYCASH_AI_MODEL_DEEP:deepseek-v4-pro}
+    model-fast: ${MYCASH_AI_MODEL_FAST:deepseek-v4-flash}
 
-# ------------------------------------------------------------------------------
-# OpenAPI + Swagger UI + Knife4j（中文 UI：/doc.html）
-# swagger-ui.enabled 为 false 时，/v3/api-docs/swagger-config 可能不可用，Knife4j 需保持开启
-# ------------------------------------------------------------------------------
 springdoc:
   api-docs:
-    enabled: true
     path: /v3/api-docs
   swagger-ui:
-    enabled: true
     path: /swagger-ui.html
 
 knife4j:
-  enable: true
   setting:
     language: zh_cn
 
-# ------------------------------------------------------------------------------
-# MyBatis（SQL 在 resources/mapper/*.xml；Mapper 接口在 com.mycash.modules.*.mapper）
-# ------------------------------------------------------------------------------
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.mycash.modules.user.entity

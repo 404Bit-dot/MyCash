@@ -31,7 +31,12 @@ export async function createTransaction(body: CreateTransactionRequest): Promise
 
 export async function updateTransaction(
   id: number,
-  body: Partial<CreateTransactionRequest> & { counterparty?: string | null; description?: string | null },
+  body: Partial<CreateTransactionRequest> & {
+    counterparty?: string | null
+    description?: string | null
+    categoryId?: number | null
+    clearCategory?: boolean
+  },
 ): Promise<TransactionResponse> {
   const { data } = await http.put<TransactionResponse>(`/api/v1/transactions/${id}`, body)
   return data

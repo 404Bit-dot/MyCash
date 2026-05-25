@@ -46,6 +46,8 @@ onMounted(() => {
       </a-space>
       <a-space wrap :size="12" v-else>
         <a-button type="primary" size="large" @click="router.push({ name: 'transactions' })">消费流水</a-button>
+        <a-button size="large" @click="router.push({ name: 'stats' })">统计分析</a-button>
+        <a-button size="large" @click="router.push({ name: 'aiInsights' })">AI 分析</a-button>
         <a-button size="large" @click="router.push({ name: 'transactionImport' })">导入 CSV</a-button>
       </a-space>
     </a-card>

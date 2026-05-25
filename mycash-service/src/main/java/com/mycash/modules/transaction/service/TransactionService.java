@@ -106,6 +106,11 @@ public class TransactionService {
         if (body.status() != null) {
             existing.setStatus(body.status());
         }
+        if (Boolean.TRUE.equals(body.clearCategory())) {
+            existing.setCategoryId(null);
+        } else if (body.categoryId() != null) {
+            existing.setCategoryId(body.categoryId());
+        }
         transactionMapper.update(existing);
         return toResponse(transactionMapper.selectByIdAndUserId(id, principal.id()));
     }

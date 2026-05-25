@@ -94,7 +94,7 @@ public class TransactionController {
     }
 
     @PostMapping(value = "/import/alipay", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "导入支付宝 CSV（GBK）")
+    @Operation(summary = "导入支付宝账单（CSV UTF-8/GBK，或 App/网页导出的 xlsx/xls）")
     public ImportResultResponse importAlipay(
             @AuthenticationPrincipal UserPrincipal principal, @RequestParam("file") MultipartFile file) {
         if (file.isEmpty()) {
@@ -108,7 +108,7 @@ public class TransactionController {
     }
 
     @PostMapping(value = "/import/wechat", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "导入微信账单（官方 xlsx 或 CSV，UTF-8 可带 BOM）")
+    @Operation(summary = "导入微信账单（官方 xlsx/xls 或 CSV，UTF-8 可带 BOM）")
     public ImportResultResponse importWechat(
             @AuthenticationPrincipal UserPrincipal principal, @RequestParam("file") MultipartFile file) {
         if (file.isEmpty()) {

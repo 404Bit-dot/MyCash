@@ -37,4 +37,11 @@ public interface TransactionMapper {
             @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to,
             @Param("keyword") String keyword);
+
+    /** 指定期内支出金额最高的若干笔（用于 AI 简报上下文） */
+    List<Transaction> selectTopExpenseByAmount(
+            @Param("userId") long userId,
+            @Param("from") java.time.Instant from,
+            @Param("to") java.time.Instant to,
+            @Param("limit") int limit);
 }

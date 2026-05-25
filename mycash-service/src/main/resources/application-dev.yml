@@ -1,0 +1,29 @@
+spring:
+  sql:
+    init:
+      mode: always
+  datasource:
+    url: ${MYSQL_URL:jdbc:mysql://localhost:3306/mycash?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true}
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:123456Aa}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+logging:
+  level:
+    root: INFO
+    com.mycash: DEBUG
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+knife4j:
+  enable: true
+
+mycash:
+  jwt:
+    secret: ${MYCASH_JWT_SECRET:mycash-dev-jwt-secret-change-in-production-32b!}
+    access-expiration-ms: 7200000
+    refresh-expiration-ms: 604800000

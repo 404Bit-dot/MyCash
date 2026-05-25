@@ -9,6 +9,14 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT uk_users_username UNIQUE (username)
 );
 
+CREATE TABLE IF NOT EXISTS categories (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    parent_id BIGINT NULL,
+    name VARCHAR(64) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_system BOOLEAN NOT NULL DEFAULT TRUE
+);
+
 CREATE TABLE IF NOT EXISTS transactions (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NOT NULL,
@@ -26,3 +34,17 @@ CREATE TABLE IF NOT EXISTS transactions (
     CONSTRAINT fk_transactions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT uk_user_transaction_no UNIQUE (user_id, transaction_no)
 );
+
+INSERT IGNORE INTO categories (id, parent_id, name, sort_order, is_system) VALUES
+(1, NULL, '餐饮美食', 1, TRUE),
+(2, NULL, '交通出行', 2, TRUE),
+(3, NULL, '购物消费', 3, TRUE),
+(4, NULL, '居家生活', 4, TRUE),
+(5, NULL, '充值缴费', 5, TRUE),
+(6, NULL, '休闲娱乐', 6, TRUE),
+(7, NULL, '医疗健康', 7, TRUE),
+(8, NULL, '教育培训', 8, TRUE),
+(9, NULL, '投资理财', 9, TRUE),
+(10, NULL, '互助保障', 10, TRUE),
+(11, NULL, '公益捐赠', 11, TRUE),
+(12, NULL, '其他', 99, TRUE);

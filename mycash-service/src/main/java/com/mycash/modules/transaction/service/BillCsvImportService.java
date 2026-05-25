@@ -12,10 +12,12 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
@@ -34,6 +36,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mycash.modules.transaction.dto.ImportResultResponse;
 import com.mycash.modules.transaction.entity.Transaction;
 import com.mycash.modules.transaction.mapper.TransactionMapper;
+import com.mycash.modules.transaction.support.BillCategoryResolver;
 
 import lombok.RequiredArgsConstructor;
 
@@ -62,10 +65,25 @@ public class BillCsvImportService {
 
     @Transactional
     public ImportResultResponse importAlipay(MultipartFile file, long userId) throws IOException {
-        List<String> lines = decodeAlipayLines(file.getBytes());
+        byte[] b = file.getBytes();
+        String name = file.getOriginalFilename();
+        boolean sheet =
+                isZipMagic(b)
+                        || isOleMagic(b)
+                        || (name != null
+                                && (name.toLowerCase(Locale.ROOT).endsWith(".xlsx")
+                                        || name.toLowerCase(Locale.ROOT).endsWith(".xls")));
+        if (sheet) {
+            return importAlipaySheet(b, userId);
+        }
+        List<String> lines = decodeAlipayLines(b);
         int header = findHeaderRowAlipay(lines);
         if (header < 0) {
-            return new ImportResultResponse(0, 0, 0, List.of("未找到含「交易时间」与订单号列的表头行，请确认是支付宝账单 CSV"));
+            return new ImportResultResponse(
+                    0,
+                    0,
+                    0,
+                    List.of("未识别为 Excel 时按文本解析失败：未找到支付宝账单表头（需含交易时间、订单号、金额及收/支或账务类型等列）。支持 CSV（UTF-8／GBK）与 xlsx／xls"));
         }
         return persistRecords(parseRecords(lines, header), userId, "ALIPAY", this::mapAlipayRow);
     }
@@ -74,10 +92,13 @@ public class BillCsvImportService {
     public ImportResultResponse importWechat(MultipartFile file, long userId) throws IOException {
         byte[] b = file.getBytes();
         String original = file.getOriginalFilename();
-        boolean xlsx =
-                (original != null && original.toLowerCase(Locale.ROOT).endsWith(".xlsx"))
-                        || isZipMagic(b);
-        if (xlsx) {
+        boolean spreadsheet =
+                (original != null
+                                && (original.toLowerCase(Locale.ROOT).endsWith(".xlsx")
+                                        || original.toLowerCase(Locale.ROOT).endsWith(".xls")))
+                        || isZipMagic(b)
+                        || isOleMagic(b);
+        if (spreadsheet) {
             return importWechatXlsx(b, userId);
         }
         int start = 0;
@@ -114,40 +135,77 @@ public class BillCsvImportService {
                         0,
                         List.of("未找到含「交易时间」与「交易单号」的表头行，请确认是微信支付账单 xlsx"));
             }
-            Row header = sheet.getRow(headerIdx);
-            if (header == null) {
-                return new ImportResultResponse(0, 0, 0, List.of("表头行为空"));
+            List<Map<String, String>> rows = sheetToDataMaps(sheet, headerIdx);
+            return persistRowMaps(rows, userId, "WECHAT", this::mapWechatCells);
+        }
+    }
+
+    /** 支付宝 App／网页导出的明细表 xlsx／xls，列名与 CSV 版相近。 */
+    private ImportResultResponse importAlipaySheet(byte[] bytes, long userId) throws IOException {
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            Sheet sheet = wb.getSheetAt(0);
+            int headerIdx = findAlipayHeaderRowIndexInSheet(sheet);
+            if (headerIdx < 0) {
+                return new ImportResultResponse(
+                        0,
+                        0,
+                        0,
+                        List.of(
+                                "Excel 中未找到支付宝明细表头（需含：交易／付款时间、订单号类列、金额列及收／支或账务类型）。请确认是「交易记录／账单」导出"));
             }
-            int lastRow = sheet.getLastRowNum();
-            int width = Math.max(header.getLastCellNum(), 1);
-            for (int scan = headerIdx + 1; scan <= Math.min(headerIdx + 30, lastRow); scan++) {
-                Row probe = sheet.getRow(scan);
-                if (probe != null) {
-                    width = Math.max(width, probe.getLastCellNum());
-                }
+            List<Map<String, String>> rows = sheetToDataMaps(sheet, headerIdx);
+            return persistRowMaps(rows, userId, "ALIPAY", this::mapAlipayCells);
+        }
+    }
+
+    /**
+     * 将首个工作表中「表头行」以下的数据转为按列名的 Map；空表头列名会占位，避免列错位，与 CSV 侧逻辑一致。
+     */
+    private List<Map<String, String>> sheetToDataMaps(Sheet sheet, int headerIdx) {
+        Row header = sheet.getRow(headerIdx);
+        if (header == null) {
+            return List.of();
+        }
+        int lastRow = sheet.getLastRowNum();
+        int width = Math.max((int) header.getLastCellNum(), 1);
+        for (int scan = headerIdx + 1; scan <= Math.min(headerIdx + 50, lastRow); scan++) {
+            Row probe = sheet.getRow(scan);
+            if (probe != null) {
+                width = Math.max(width, (int) probe.getLastCellNum());
             }
-            List<String> headerNames = new ArrayList<>(width);
-            for (int c = 0; c < width; c++) {
-                headerNames.add(getCellString(header.getCell(c)));
+        }
+        List<String> headerNames = new ArrayList<>(width);
+        Set<String> seen = new HashSet<>();
+        for (int c = 0; c < width; c++) {
+            String raw = getCellString(header.getCell(c)).replace("\uFEFF", "").trim();
+            String h = raw;
+            if (h.isEmpty()) {
+                h = "__empty_" + c;
+            } else if (!seen.add(h)) {
+                h = h + "_" + c;
             }
-            List<Map<String, String>> rows = new ArrayList<>();
-            for (int r = headerIdx + 1; r <= lastRow; r++) {
-                Row dataRow = sheet.getRow(r);
-                if (dataRow == null) {
-                    continue;
+            headerNames.add(h);
+        }
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int r = headerIdx + 1; r <= lastRow; r++) {
+            Row dataRow = sheet.getRow(r);
+            if (dataRow == null) {
+                continue;
+            }
+            Map<String, String> m = new LinkedHashMap<>();
+            boolean any = false;
+            for (int c = 0; c < headerNames.size(); c++) {
+                String v = getCellString(dataRow.getCell(c));
+                if (v != null && !v.isBlank()) {
+                    any = true;
                 }
-                Map<String, String> m = new LinkedHashMap<>();
-                for (int c = 0; c < headerNames.size(); c++) {
-                    String hk = headerNames.get(c);
-                    if (hk == null || hk.isBlank()) {
-                        continue;
-                    }
-                    m.put(hk.trim(), getCellString(dataRow.getCell(c)));
-                }
+                m.put(headerNames.get(c), v);
+            }
+            if (any) {
                 rows.add(m);
             }
-            return persistWechatMaps(rows, userId);
         }
+        return rows;
     }
 
     private static boolean isZipMagic(byte[] b) {
@@ -159,23 +217,50 @@ public class BillCsvImportService {
                 && b[3] == 4;
     }
 
+    /** 旧版 .xls（OLE2）魔数 */
+    private static boolean isOleMagic(byte[] b) {
+        return b != null
+                && b.length >= 4
+                && (b[0] & 0xFF) == 0xD0
+                && (b[1] & 0xFF) == 0xCF
+                && (b[2] & 0xFF) == 0x11
+                && (b[3] & 0xFF) == 0xE0;
+    }
+
     private static int findWechatHeaderRowIndexInSheet(Sheet sheet) {
         for (int i = 0; i <= sheet.getLastRowNum(); i++) {
             Row row = sheet.getRow(i);
             if (row == null) {
                 continue;
             }
-            StringBuilder line = new StringBuilder();
-            short last = row.getLastCellNum();
-            for (int c = 0; c < last; c++) {
-                line.append(getCellString(row.getCell(c)));
-            }
-            String L = line.toString();
+            String L = rowToConcatText(row);
             if (L.contains("交易时间") && L.contains("交易单号") && L.contains("收") && L.contains("支")) {
                 return i;
             }
         }
         return -1;
+    }
+
+    private static int findAlipayHeaderRowIndexInSheet(Sheet sheet) {
+        for (int i = 0; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            if (row == null) {
+                continue;
+            }
+            if (isAlipayHeaderLine(rowToConcatText(row))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String rowToConcatText(Row row) {
+        StringBuilder line = new StringBuilder();
+        int last = Math.max((int) row.getLastCellNum(), 0);
+        for (int c = 0; c < last; c++) {
+            line.append(getCellString(row.getCell(c)));
+        }
+        return line.toString();
     }
 
     private static String getCellString(Cell cell) {
@@ -185,14 +270,18 @@ public class BillCsvImportService {
         return CELL_FORMAT.formatCellValue(cell).trim();
     }
 
-    private ImportResultResponse persistWechatMaps(List<Map<String, String>> rows, long userId) {
+    private ImportResultResponse persistRowMaps(
+            List<Map<String, String>> rows,
+            long userId,
+            String source,
+            RowMapFromSheet builder) {
         int imported = 0;
         int skippedDup = 0;
         int skippedInv = 0;
         List<String> errors = new ArrayList<>();
         Instant now = Instant.now();
         for (Map<String, String> m : rows) {
-            Transaction row = mapWechatCells(m, userId, "WECHAT", now);
+            Transaction row = builder.build(m, userId, source, now);
             if (row == null) {
                 skippedInv++;
                 continue;
@@ -205,6 +294,11 @@ public class BillCsvImportService {
             imported++;
         }
         return new ImportResultResponse(imported, skippedDup, skippedInv, errors);
+    }
+
+    @FunctionalInterface
+    private interface RowMapFromSheet {
+        Transaction build(Map<String, String> row, long userId, String source, Instant now);
     }
 
     /**
@@ -228,14 +322,38 @@ public class BillCsvImportService {
 
     private static int findHeaderRowAlipay(List<String> lines) {
         for (int i = 0; i < lines.size(); i++) {
-            String L = lines.get(i);
-            if (L.contains("交易时间")
-                    && (L.contains("交易订单号") || L.contains("商家订单号"))
-                    && (L.contains("收") && L.contains("支"))) {
+            if (isAlipayHeaderLine(lines.get(i))) {
                 return i;
             }
         }
         return -1;
+    }
+
+    /**
+     * 兼容：网页/客户端 CSV、部分表格含「付款时间」「账务类型」「商户单号」等列名变体。
+     */
+    private static boolean isAlipayHeaderLine(String line) {
+        if (line == null || line.isBlank()) {
+            return false;
+        }
+        boolean time = line.contains("交易时间") || line.contains("付款时间") || line.contains("发生时间");
+        boolean order =
+                line.contains("交易订单号")
+                        || line.contains("商家订单号")
+                        || line.contains("支付宝交易号")
+                        || line.contains("商户订单号")
+                        || line.contains("商户单号");
+        boolean money =
+                line.contains("金额")
+                        || line.contains("支付金额")
+                        || line.contains("订单金额");
+        boolean dir =
+                (line.contains("收") && line.contains("支"))
+                        || line.contains("收/支")
+                        || line.contains("账务类型")
+                        || line.contains("收支类型")
+                        || line.contains("账类");
+        return time && order && money && dir;
     }
 
     private static int findHeaderRowWechat(List<String> lines) {
@@ -248,20 +366,53 @@ public class BillCsvImportService {
         return -1;
     }
 
+    /**
+     * 支付宝等导出常在表尾多一个逗号，产生「空表头」；Commons CSV 的 setHeader() 不允许空名。
+     * 先单独解析表头行，空列名改为占位符，再用手动表头解析数据区。
+     */
     private List<CSVRecord> parseRecords(List<String> lines, int headerIdx) throws IOException {
-        String tail = String.join("\n", lines.subList(headerIdx, lines.size()));
+        String headerLine = lines.get(headerIdx);
+        List<String> headerNames = parseSanitizedHeaderNames(headerLine);
+        if (headerNames.isEmpty()) {
+            return List.of();
+        }
+        if (headerIdx + 1 >= lines.size()) {
+            return List.of();
+        }
+        String body = String.join("\n", lines.subList(headerIdx + 1, lines.size()));
         try (CSVParser parser =
                 CSVFormat.DEFAULT
                         .builder()
-                        .setHeader()
-                        .setSkipHeaderRecord(true)
+                        .setHeader(headerNames.toArray(new String[0]))
+                        .setSkipHeaderRecord(false)
                         .setIgnoreEmptyLines(true)
                         .setTrim(true)
                         .setIgnoreSurroundingSpaces(true)
                         .build()
-                        .parse(new StringReader(tail))) {
+                        .parse(new StringReader(body))) {
             return parser.getRecords();
         }
+    }
+
+    private static List<String> parseSanitizedHeaderNames(String headerLine) throws IOException {
+        try (CSVParser headerParser = CSVFormat.DEFAULT.parse(new StringReader(headerLine))) {
+            for (CSVRecord headerRow : headerParser) {
+                List<String> headers = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                for (int i = 0; i < headerRow.size(); i++) {
+                    String raw = headerRow.get(i);
+                    String h = raw != null ? raw.trim().replace("\uFEFF", "") : "";
+                    if (h.isEmpty()) {
+                        h = "__empty_" + i;
+                    } else if (!seen.add(h)) {
+                        h = h + "_" + i;
+                    }
+                    headers.add(h);
+                }
+                return headers;
+            }
+        }
+        return List.of();
     }
 
     private ImportResultResponse persistRecords(
@@ -302,7 +453,18 @@ public class BillCsvImportService {
     }
 
     private Transaction mapAlipayRow(CSVRecord r, long userId, String source, Instant now) {
-        String timeStr = cell(r, "交易时间");
+        return mapAlipayCells(csvRecordToMap(r), userId, source, now);
+    }
+
+    /**
+     * 支付宝字段多版本别名：网页/客户端/Excel 导出列名不完全一致，用「列名包含」匹配首个非空值。
+     */
+    private Transaction mapAlipayCells(Map<String, String> row, long userId, String source, Instant now) {
+        String timeStr =
+                firstNonBlankString(
+                        cellMap(row, "交易时间"),
+                        cellMap(row, "付款时间"),
+                        cellMap(row, "发生时间"));
         if (isInvalidOrSummary(timeStr)) {
             return null;
         }
@@ -310,36 +472,82 @@ public class BillCsvImportService {
         if (txTime == null) {
             return null;
         }
-        String no = firstNonBlank(cell(r, "交易订单号"), cell(r, "商家订单号"));
+        String no =
+                firstNonBlankString(
+                        cellMap(row, "交易订单号"),
+                        cellMap(row, "商家订单号"),
+                        cellMap(row, "支付宝交易号"),
+                        cellMap(row, "商户订单号"),
+                        cellMap(row, "商户单号"));
         if (no == null || no.isBlank()) {
             return null;
         }
         no = no.trim();
-        String amtStr = cell(r, "金额");
-        if (amtStr == null) {
-            amtStr = cell(r, "金额(元)");
-        }
+        String amtStr =
+                firstNonBlankString(
+                        cellMap(row, "金额(元)"),
+                        cellMap(row, "订单金额"),
+                        cellMap(row, "支付金额"),
+                        cellMap(row, "金额"));
         BigDecimal amount = parseMoney(amtStr);
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             return null;
         }
-        String incomeExpense = cell(r, "收/支");
-        if (incomeExpense == null) {
-            incomeExpense = cell(r, "收支");
-        }
+        String incomeExpense =
+                firstNonBlankString(
+                        cellMap(row, "收/支"),
+                        cellMap(row, "收支"),
+                        cellMap(row, "账务类型"),
+                        cellMap(row, "收支类型"),
+                        cellMap(row, "账类"));
         String direction = mapDirectionIncomeExpense(incomeExpense);
-        String counterparty = blankToNull(cell(r, "交易对方"));
-        String desc = blankToNull(cell(r, "商品说明"));
-        String cat = blankToNull(cell(r, "交易分类"));
+        String counterparty =
+                blankToNull(
+                        firstNonBlankString(
+                                cellMap(row, "交易对方"),
+                                cellMap(row, "对方名称"),
+                                cellMap(row, "对手方"),
+                                cellMap(row, "商户名称"),
+                                cellMap(row, "交易对手")));
+        String desc =
+                blankToNull(
+                        firstNonBlankString(
+                                cellMap(row, "商品说明"),
+                                cellMap(row, "商品名称"),
+                                cellMap(row, "商品描述"),
+                                cellMap(row, "说明")));
+        String cat = blankToNull(cellMap(row, "交易分类"));
+        if (cat == null) {
+            cat = blankToNull(cellMap(row, "分类"));
+        }
         if (cat != null && desc != null) {
             desc = "[" + cat + "] " + desc;
         } else if (cat != null) {
             desc = "[" + cat + "]";
         }
-        String status = blankToNull(cell(r, "交易状态"));
+        String status =
+                blankToNull(
+                        firstNonBlankString(
+                                cellMap(row, "交易状态"),
+                                cellMap(row, "当前状态"),
+                                cellMap(row, "状态")));
         Transaction t = baseRow(userId, source, no, txTime, counterparty, desc, amount, direction, status, now);
-        t.setRawData(truncateRaw(r));
+        t.setCategoryId(BillCategoryResolver.resolveAlipayTradingCategory(cat));
+        t.setRawData(truncateRawMap(row));
         return t;
+    }
+
+    @SafeVarargs
+    private static String firstNonBlankString(String... vals) {
+        if (vals == null) {
+            return null;
+        }
+        for (String s : vals) {
+            if (s != null && !s.isBlank()) {
+                return s;
+            }
+        }
+        return null;
     }
 
     private Transaction mapWechatRow(CSVRecord r, long userId, String source, Instant now) {
@@ -400,6 +608,7 @@ public class BillCsvImportService {
             status = blankToNull(cellMap(row, "交易状态"));
         }
         Transaction t = baseRow(userId, source, no, txTime, counterparty, desc, amount, direction, status, now);
+        t.setCategoryId(BillCategoryResolver.resolveWechatTradeType(type));
         t.setRawData(truncateRawMap(row));
         return t;
     }
