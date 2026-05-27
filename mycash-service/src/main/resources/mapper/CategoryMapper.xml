@@ -7,7 +7,7 @@
                parent_id AS parentId,
                name,
                sort_order AS sortOrder,
-               is_system AS system
+               is_system AS isSystem
         FROM categories
         ORDER BY sort_order ASC, id ASC
     </select>

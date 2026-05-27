@@ -472,17 +472,31 @@ public class BillCsvImportService {
         if (txTime == null) {
             return null;
         }
-        String no =
+        String flowNo =
                 firstNonBlankString(
-                        cellMap(row, "交易订单号"),
-                        cellMap(row, "商家订单号"),
+                        cellExact(row, "支付宝交易号"),
+                        cellExact(row, "交易订单号"),
+                        cellExact(row, "交易单号"),
                         cellMap(row, "支付宝交易号"),
+                        cellMap(row, "交易订单号"),
+                        cellMap(row, "交易单号"),
+                        cellMap(row, "商家订单号"),
                         cellMap(row, "商户订单号"),
                         cellMap(row, "商户单号"));
-        if (no == null || no.isBlank()) {
+        if (flowNo == null || flowNo.isBlank()) {
             return null;
         }
-        no = no.trim();
+        flowNo = flowNo.trim();
+        String orderNo =
+                blankToNull(
+                        firstNonBlankString(
+                                cellExact(row, "商家订单号"),
+                                cellExact(row, "商户订单号"),
+                                cellExact(row, "订单号"),
+                                cellMap(row, "商家订单号"),
+                                cellMap(row, "商户订单号"),
+                                cellMap(row, "订单号"),
+                                flowNo));
         String amtStr =
                 firstNonBlankString(
                         cellMap(row, "金额(元)"),
@@ -493,13 +507,7 @@ public class BillCsvImportService {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             return null;
         }
-        String incomeExpense =
-                firstNonBlankString(
-                        cellMap(row, "收/支"),
-                        cellMap(row, "收支"),
-                        cellMap(row, "账务类型"),
-                        cellMap(row, "收支类型"),
-                        cellMap(row, "账类"));
+        String incomeExpense = alipayIncomeExpense(row);
         String direction = mapDirectionIncomeExpense(incomeExpense);
         String counterparty =
                 blankToNull(
@@ -528,11 +536,34 @@ public class BillCsvImportService {
         String status =
                 blankToNull(
                         firstNonBlankString(
+                                cellExact(row, "交易状态"),
+                                cellExact(row, "当前状态"),
+                                cellExact(row, "状态"),
                                 cellMap(row, "交易状态"),
                                 cellMap(row, "当前状态"),
                                 cellMap(row, "状态")));
-        Transaction t = baseRow(userId, source, no, txTime, counterparty, desc, amount, direction, status, now);
+        String flowType = inferFlowType(direction, status, counterparty, desc, cat, row);
+        direction = normalizeDirection(direction, flowType, status);
+        String relatedOrderNo = inferRelatedOrderNo(row, orderNo, flowType);
+        Instant accountingTime = resolveAccountingTime(userId, txTime, relatedOrderNo, flowType);
+        Transaction t =
+                baseRow(
+                        userId,
+                        source,
+                        flowNo,
+                        orderNo,
+                        relatedOrderNo,
+                        txTime,
+                        accountingTime,
+                        counterparty,
+                        desc,
+                        amount,
+                        direction,
+                        flowType,
+                        status,
+                        now);
         t.setCategoryId(BillCategoryResolver.resolveAlipayTradingCategory(cat));
+        applyOriginalExpenseMetadata(userId, t);
         t.setRawData(truncateRawMap(row));
         return t;
     }
@@ -579,11 +610,12 @@ public class BillCsvImportService {
         if (txTime == null) {
             return null;
         }
-        String no = firstNonBlank(cellMap(row, "交易单号"), cellMap(row, "商户单号"));
-        if (no == null || no.isBlank()) {
+        String flowNo = firstNonBlank(cellMap(row, "交易单号"), cellMap(row, "商户单号"));
+        if (flowNo == null || flowNo.isBlank()) {
             return null;
         }
-        no = no.trim();
+        flowNo = flowNo.trim();
+        String orderNo = blankToNull(firstNonBlank(cellMap(row, "商户单号"), flowNo));
         String amtStr = cellMap(row, "金额(元)");
         if (amtStr == null) {
             amtStr = cellMap(row, "金额");
@@ -607,8 +639,28 @@ public class BillCsvImportService {
         if (status == null) {
             status = blankToNull(cellMap(row, "交易状态"));
         }
-        Transaction t = baseRow(userId, source, no, txTime, counterparty, desc, amount, direction, status, now);
+        String flowType = inferFlowType(direction, status, counterparty, desc, type, row);
+        direction = normalizeDirection(direction, flowType, status);
+        String relatedOrderNo = inferRelatedOrderNo(row, orderNo, flowType);
+        Instant accountingTime = resolveAccountingTime(userId, txTime, relatedOrderNo, flowType);
+        Transaction t =
+                baseRow(
+                        userId,
+                        source,
+                        flowNo,
+                        orderNo,
+                        relatedOrderNo,
+                        txTime,
+                        accountingTime,
+                        counterparty,
+                        desc,
+                        amount,
+                        direction,
+                        flowType,
+                        status,
+                        now);
         t.setCategoryId(BillCategoryResolver.resolveWechatTradeType(type));
+        applyOriginalExpenseMetadata(userId, t);
         t.setRawData(truncateRawMap(row));
         return t;
     }
@@ -631,6 +683,37 @@ public class BillCsvImportService {
         return null;
     }
 
+    private static String alipayIncomeExpense(Map<String, String> row) {
+        return firstNonBlankString(
+                cellExact(row, "收/支"),
+                cellExact(row, "收支"),
+                cellExact(row, "收支类型"),
+                cellExact(row, "账务类型"),
+                cellExact(row, "账类"),
+                cellMap(row, "收/支"),
+                cellMap(row, "收支"),
+                cellMap(row, "收支类型"),
+                cellMap(row, "账务类型"),
+                cellMap(row, "账类"));
+    }
+
+    private static String cellExact(Map<String, String> row, String headerName) {
+        if (row == null || row.isEmpty()) {
+            return null;
+        }
+        for (var e : row.entrySet()) {
+            String name = e.getKey();
+            if (name == null) {
+                continue;
+            }
+            String trimmed = name.trim().replace("\uFEFF", "");
+            if (trimmed.equals(headerName)) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
     private String truncateRawMap(Map<String, String> m) {
         try {
             String json = objectMapper.writeValueAsString(m);
@@ -647,37 +730,33 @@ public class BillCsvImportService {
             long userId,
             String source,
             String no,
+            String orderNo,
+            String relatedOrderNo,
             Instant txTime,
+            Instant accountingTime,
             String counterparty,
             String description,
             BigDecimal amount,
             String direction,
+            String flowType,
             String status,
             Instant now) {
         Transaction t = new Transaction();
         t.setUserId(userId);
         t.setSource(source);
         t.setTransactionNo(no);
+        t.setOrderNo(orderNo);
+        t.setRelatedOrderNo(relatedOrderNo);
         t.setTransactionTime(txTime);
+        t.setAccountingTime(accountingTime != null ? accountingTime : txTime);
         t.setCounterparty(counterparty);
         t.setDescription(description);
         t.setAmount(amount);
         t.setDirection(direction);
+        t.setFlowType(flowType);
         t.setStatus(status);
         t.setCreatedAt(now);
         return t;
-    }
-
-    private String truncateRaw(CSVRecord r) {
-        try {
-            String json = objectMapper.writeValueAsString(r.toMap());
-            if (json.length() > 4000) {
-                return json.substring(0, 4000) + "...";
-            }
-            return json;
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            return null;
-        }
     }
 
     private static String firstNonBlank(String a, String b) {
@@ -730,6 +809,115 @@ public class BillCsvImportService {
         return "NEUTRAL";
     }
 
+    private Instant resolveAccountingTime(long userId, Instant txTime, String relatedOrderNo, String flowType) {
+        if (!"REFUND".equals(flowType) || relatedOrderNo == null || relatedOrderNo.isBlank()) {
+            return txTime;
+        }
+        Transaction original = transactionMapper.selectExpenseByOrderNo(userId, relatedOrderNo);
+        if (original == null) {
+            return txTime;
+        }
+        return original.getAccountingTime() != null ? original.getAccountingTime() : original.getTransactionTime();
+    }
+
+    private void applyOriginalExpenseMetadata(long userId, Transaction row) {
+        if (!"REFUND".equals(row.getFlowType())
+                || row.getRelatedOrderNo() == null
+                || row.getRelatedOrderNo().isBlank()) {
+            return;
+        }
+        Transaction original = transactionMapper.selectExpenseByOrderNo(userId, row.getRelatedOrderNo());
+        if (original == null) {
+            return;
+        }
+        if (row.getCategoryId() == null) {
+            row.setCategoryId(original.getCategoryId());
+        }
+        if (row.getAccountingTime() == null || row.getAccountingTime().equals(row.getTransactionTime())) {
+            row.setAccountingTime(original.getAccountingTime() != null ? original.getAccountingTime() : original.getTransactionTime());
+        }
+    }
+
+    private static String normalizeDirection(String direction, String flowType, String status) {
+        if (isVoidStatus(status) || "NEUTRAL".equals(flowType)) {
+            return "NEUTRAL";
+        }
+        if ("REFUND".equals(flowType)) {
+            return "INCOME";
+        }
+        return direction;
+    }
+
+    private static String inferFlowType(
+            String direction, String status, String counterparty, String description, String categoryOrType, Map<String, String> row) {
+        if (isVoidStatus(status)) {
+            return "NEUTRAL";
+        }
+        String haystack =
+                String.join(
+                        " ",
+                        safe(status),
+                        safe(counterparty),
+                        safe(description),
+                        safe(categoryOrType),
+                        row != null ? row.toString() : "");
+        if (haystack.contains("退款") || haystack.contains("退回") || haystack.contains("冲正")) {
+            return "REFUND";
+        }
+        if ("NEUTRAL".equals(direction)) {
+            return "NEUTRAL";
+        }
+        return "EXPENSE".equals(direction) ? "PAYMENT" : "OTHER";
+    }
+
+    private static String inferRelatedOrderNo(Map<String, String> row, String orderNo, String flowType) {
+        if (!"REFUND".equals(flowType)) {
+            return null;
+        }
+        String explicit =
+                blankToNull(
+                        firstNonBlankString(
+                                cellExact(row, "原交易订单号"),
+                                cellExact(row, "原商家订单号"),
+                                cellExact(row, "原商户订单号"),
+                                cellExact(row, "原订单号"),
+                                cellExact(row, "原交易号"),
+                                cellMap(row, "原交易订单号"),
+                                cellMap(row, "原商家订单号"),
+                                cellMap(row, "原商户订单号"),
+                                cellMap(row, "原订单号"),
+                                cellMap(row, "原交易号")));
+        if (explicit != null) {
+            return explicit;
+        }
+        if (orderNo == null || orderNo.isBlank()) {
+            return null;
+        }
+        String trimmed = orderNo.trim();
+        int underscore = trimmed.indexOf('_');
+        if (underscore > 0) {
+            return trimmed.substring(0, underscore);
+        }
+        return trimmed;
+    }
+
+    private static boolean isVoidStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return false;
+        }
+        String s = status.trim();
+        return s.contains("关闭")
+                || s.contains("失败")
+                || s.contains("撤销")
+                || s.contains("取消")
+                || s.contains("作废")
+                || s.contains("超时");
+    }
+
+    private static String safe(String s) {
+        return s != null ? s : "";
+    }
+
     private Instant parseTime(String raw) {
         String t = raw.trim();
         for (DateTimeFormatter f : TIME_FORMATTERS) {
@@ -760,22 +948,6 @@ public class BillCsvImportService {
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    private String cell(CSVRecord r, String headerFragment) {
-        for (String name : r.getParser().getHeaderNames()) {
-            if (name == null) {
-                continue;
-            }
-            String trimmed = name.trim().replace("\uFEFF", "");
-            if (trimmed.contains(headerFragment)) {
-                try {
-                    return r.get(name);
-                } catch (IllegalArgumentException ignored) {
-                }
-            }
-        }
-        return null;
     }
 
     @FunctionalInterface

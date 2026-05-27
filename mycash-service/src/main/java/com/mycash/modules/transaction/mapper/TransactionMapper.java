@@ -18,6 +18,8 @@ public interface TransactionMapper {
 
     Transaction selectByIdAndUserId(@Param("id") long id, @Param("userId") long userId);
 
+    Transaction selectExpenseByOrderNo(@Param("userId") long userId, @Param("orderNo") String orderNo);
+
     int countByUserIdAndTransactionNo(@Param("userId") long userId, @Param("transactionNo") String transactionNo);
 
     List<Transaction> selectPage(
@@ -44,4 +46,19 @@ public interface TransactionMapper {
             @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to,
             @Param("limit") int limit);
+
+    /** 按统计归属日查询流水（与日历/趋势口径一致） */
+    List<Transaction> selectStatsDayPage(
+            @Param("userId") long userId,
+            @Param("direction") String direction,
+            @Param("from") java.time.Instant from,
+            @Param("to") java.time.Instant to,
+            @Param("offset") int offset,
+            @Param("limit") int limit);
+
+    int countStatsDayPage(
+            @Param("userId") long userId,
+            @Param("direction") String direction,
+            @Param("from") java.time.Instant from,
+            @Param("to") java.time.Instant to);
 }

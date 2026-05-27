@@ -1,6 +1,7 @@
 package com.mycash.modules.stats.controller;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -14,6 +15,8 @@ import com.mycash.modules.stats.dto.CategoryBreakdownResponse;
 import com.mycash.modules.stats.dto.StatsOverviewResponse;
 import com.mycash.modules.stats.dto.TrendSeriesResponse;
 import com.mycash.modules.stats.service.StatsService;
+import com.mycash.modules.transaction.dto.TransactionPageResponse;
+import com.mycash.modules.transaction.service.TransactionService;
 import com.mycash.security.UserPrincipal;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,9 +31,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class StatsController {
 
     private final StatsService statsService;
+    private final TransactionService transactionService;
 
-    public StatsController(StatsService statsService) {
+    public StatsController(StatsService statsService, TransactionService transactionService) {
         this.statsService = statsService;
+        this.transactionService = transactionService;
     }
 
     @GetMapping("/overview")
@@ -61,5 +66,16 @@ public class StatsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(required = false, defaultValue = "EXPENSE") String direction) {
         return statsService.byCategory(principal, from, to, direction);
+    }
+
+    @GetMapping("/day-transactions")
+    @Operation(summary = "某日统计口径下的流水明细（按 accounting_time，与月度日历一致）")
+    public TransactionPageResponse dayTransactions(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false, defaultValue = "EXPENSE") String direction,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return transactionService.listStatsDay(principal, date, direction, page, size);
     }
 }

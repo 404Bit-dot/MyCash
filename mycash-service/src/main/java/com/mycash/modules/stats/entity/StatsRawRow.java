@@ -16,5 +16,6 @@ public class StatsRawRow {
     private BigDecimal amount;
     private Long categoryId;
     private String direction;
+    private String flowType;
     private String categoryName;
 }

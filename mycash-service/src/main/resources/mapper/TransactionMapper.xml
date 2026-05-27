@@ -2,22 +2,49 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mycash.modules.transaction.mapper.TransactionMapper">
 
+    <sql id="effectiveFlowWhere">
+        AND (
+            status IS NULL
+            OR (
+                status NOT LIKE '%关闭%'
+                AND status NOT LIKE '%失败%'
+                AND status NOT LIKE '%撤销%'
+                AND status NOT LIKE '%取消%'
+                AND status NOT LIKE '%作废%'
+                AND status NOT LIKE '%超时%'
+            )
+        )
+        AND (
+            flow_type = 'REFUND'
+            OR direction = 'NEUTRAL'
+            OR
+            raw_data IS NULL
+            OR raw_data NOT LIKE '%不计收支%'
+        )
+    </sql>
+
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO transactions (user_id, source, transaction_no, transaction_time, category_id,
-                                  counterparty, description, amount, direction, status, raw_data, created_at)
-        VALUES (#{userId}, #{source}, #{transactionNo}, #{transactionTime}, #{categoryId},
-                #{counterparty}, #{description}, #{amount}, #{direction}, #{status}, #{rawData}, #{createdAt})
+        INSERT INTO transactions (user_id, source, transaction_no, order_no, related_order_no,
+                                  transaction_time, accounting_time, category_id, counterparty,
+                                  description, amount, direction, flow_type, status, raw_data, created_at)
+        VALUES (#{userId}, #{source}, #{transactionNo}, #{orderNo}, #{relatedOrderNo},
+                #{transactionTime}, #{accountingTime}, #{categoryId}, #{counterparty},
+                #{description}, #{amount}, #{direction}, #{flowType}, #{status}, #{rawData}, #{createdAt})
     </insert>
 
     <update id="update">
         UPDATE transactions
         <set>
             <if test="transactionTime != null">transaction_time = #{transactionTime},</if>
+            <if test="accountingTime != null">accounting_time = #{accountingTime},</if>
+            <if test="orderNo != null">order_no = #{orderNo},</if>
+            <if test="relatedOrderNo != null">related_order_no = #{relatedOrderNo},</if>
             <if test="categoryId != null">category_id = #{categoryId},</if>
             <if test="counterparty != null">counterparty = #{counterparty},</if>
             <if test="description != null">description = #{description},</if>
             <if test="amount != null">amount = #{amount},</if>
             <if test="direction != null">direction = #{direction},</if>
+            <if test="flowType != null">flow_type = #{flowType},</if>
             <if test="status != null">status = #{status},</if>
         </set>
         WHERE id = #{id} AND user_id = #{userId}
@@ -32,12 +59,16 @@
                user_id,
                source,
                transaction_no,
+               order_no,
+               related_order_no,
                transaction_time,
+               accounting_time,
                category_id,
                counterparty,
                description,
                amount,
                direction,
+               flow_type,
                status,
                raw_data,
                created_at
@@ -51,6 +82,33 @@
         FROM transactions
         WHERE user_id = #{userId}
           AND transaction_no = #{transactionNo}
+    </select>
+
+    <select id="selectExpenseByOrderNo" resultType="com.mycash.modules.transaction.entity.Transaction">
+        SELECT id,
+               user_id,
+               source,
+               transaction_no,
+               order_no,
+               related_order_no,
+               transaction_time,
+               accounting_time,
+               category_id,
+               counterparty,
+               description,
+               amount,
+               direction,
+               flow_type,
+               status,
+               raw_data,
+               created_at
+        FROM transactions
+        WHERE user_id = #{userId}
+          AND order_no = #{orderNo}
+          AND direction = 'EXPENSE'
+          AND flow_type &lt;&gt; 'REFUND'
+        ORDER BY transaction_time, id
+        LIMIT 1
     </select>
 
     <sql id="pageWhere">
@@ -81,12 +139,16 @@
                user_id,
                source,
                transaction_no,
+               order_no,
+               related_order_no,
                transaction_time,
+               accounting_time,
                category_id,
                counterparty,
                description,
                amount,
                direction,
+               flow_type,
                status,
                raw_data,
                created_at
@@ -102,25 +164,81 @@
         <include refid="pageWhere"/>
     </select>
 
-    <select id="selectTopExpenseByAmount" resultType="com.mycash.modules.transaction.entity.Transaction">
+    <sql id="statsDayDirectionWhere">
+        <choose>
+            <when test="direction == 'EXPENSE'">
+                AND (direction = 'EXPENSE' OR flow_type = 'REFUND')
+            </when>
+            <when test="direction == 'INCOME'">
+                AND direction = 'INCOME'
+                AND flow_type &lt;&gt; 'REFUND'
+            </when>
+        </choose>
+    </sql>
+
+    <sql id="statsDayWhere">
+        WHERE user_id = #{userId}
+          AND accounting_time &gt;= #{from}
+          AND accounting_time &lt;= #{to}
+        <include refid="effectiveFlowWhere"/>
+        <include refid="statsDayDirectionWhere"/>
+    </sql>
+
+    <select id="selectStatsDayPage" resultType="com.mycash.modules.transaction.entity.Transaction">
         SELECT id,
                user_id,
                source,
                transaction_no,
+               order_no,
+               related_order_no,
                transaction_time,
+               accounting_time,
                category_id,
                counterparty,
                description,
                amount,
                direction,
+               flow_type,
+               status,
+               raw_data,
+               created_at
+        FROM transactions
+        <include refid="statsDayWhere"/>
+        ORDER BY accounting_time, id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countStatsDayPage" resultType="int">
+        SELECT COUNT(*)
+        FROM transactions
+        <include refid="statsDayWhere"/>
+    </select>
+
+    <select id="selectTopExpenseByAmount" resultType="com.mycash.modules.transaction.entity.Transaction">
+        SELECT id,
+               user_id,
+               source,
+               transaction_no,
+               order_no,
+               related_order_no,
+               transaction_time,
+               accounting_time,
+               category_id,
+               counterparty,
+               description,
+               amount,
+               direction,
+               flow_type,
                status,
                raw_data,
                created_at
         FROM transactions
         WHERE user_id = #{userId}
           AND direction = 'EXPENSE'
-          AND transaction_time &gt;= #{from}
-          AND transaction_time &lt;= #{to}
+          AND flow_type &lt;&gt; 'REFUND'
+          AND accounting_time &gt;= #{from}
+          AND accounting_time &lt;= #{to}
+        <include refid="effectiveFlowWhere"/>
         ORDER BY amount DESC, id DESC
         LIMIT #{limit}
     </select>

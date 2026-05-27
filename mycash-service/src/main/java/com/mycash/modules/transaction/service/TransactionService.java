@@ -1,7 +1,10 @@
 package com.mycash.modules.transaction.service;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -23,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class TransactionService {
 
+    private static final ZoneId STATS_ZONE = ZoneId.of("Asia/Shanghai");
     private static final int MAX_PAGE_SIZE = 100;
 
     private final TransactionMapper transactionMapper;
@@ -51,6 +55,25 @@ public class TransactionService {
     }
 
     @Transactional(readOnly = true)
+    public TransactionPageResponse listStatsDay(
+            UserPrincipal principal, LocalDate date, String direction, int page, int size) {
+        if (date == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE", "date 不能为空");
+        }
+        String dir = requireIncomeOrExpense(direction);
+        int p = Math.max(0, page);
+        int s = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
+        long userId = principal.id();
+        Instant from = date.atStartOfDay(STATS_ZONE).toInstant();
+        Instant to = date.plusDays(1).atStartOfDay(STATS_ZONE).minusNanos(1).toInstant();
+        int offset = p * s;
+        int total = transactionMapper.countStatsDayPage(userId, dir, from, to);
+        List<Transaction> rows = transactionMapper.selectStatsDayPage(userId, dir, from, to, offset, s);
+        List<TransactionResponse> content = rows.stream().map(TransactionService::toResponse).toList();
+        return new TransactionPageResponse(content, total, p, s);
+    }
+
+    @Transactional(readOnly = true)
     public TransactionResponse getById(UserPrincipal principal, long id) {
         Transaction row = transactionMapper.selectByIdAndUserId(id, principal.id());
         if (row == null) {
@@ -67,11 +90,14 @@ public class TransactionService {
         t.setUserId(principal.id());
         t.setSource("MANUAL");
         t.setTransactionNo(no);
+        t.setOrderNo(no);
         t.setTransactionTime(body.transactionTime());
+        t.setAccountingTime(body.transactionTime());
         t.setCounterparty(body.counterparty());
         t.setDescription(body.description());
         t.setAmount(body.amount());
         t.setDirection(body.direction());
+        t.setFlowType("NEUTRAL".equals(body.direction()) ? "NEUTRAL" : "PAYMENT");
         t.setStatus(body.status());
         t.setCreatedAt(now);
         transactionMapper.insert(t);
@@ -90,9 +116,15 @@ public class TransactionService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DIRECTION", "direction 无效");
             }
             existing.setDirection(d);
+            if (!"REFUND".equals(existing.getFlowType())) {
+                existing.setFlowType("NEUTRAL".equals(d) ? "NEUTRAL" : "PAYMENT");
+            }
         }
         if (body.transactionTime() != null) {
             existing.setTransactionTime(body.transactionTime());
+            if (!"REFUND".equals(existing.getFlowType())) {
+                existing.setAccountingTime(body.transactionTime());
+            }
         }
         if (body.counterparty() != null) {
             existing.setCounterparty(body.counterparty());
@@ -123,6 +155,17 @@ public class TransactionService {
         }
     }
 
+    private static String requireIncomeOrExpense(String direction) {
+        if (direction == null || direction.isBlank()) {
+            return "EXPENSE";
+        }
+        String d = direction.trim().toUpperCase(Locale.ROOT);
+        if ("INCOME".equals(d) || "EXPENSE".equals(d)) {
+            return d;
+        }
+        throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DIRECTION", "direction 须为 INCOME 或 EXPENSE");
+    }
+
     private static String blankToNull(String s) {
         if (s == null) {
             return null;
@@ -136,12 +179,16 @@ public class TransactionService {
                 e.getId(),
                 e.getSource(),
                 e.getTransactionNo(),
+                e.getOrderNo(),
+                e.getRelatedOrderNo(),
                 e.getTransactionTime(),
+                e.getAccountingTime(),
                 e.getCategoryId(),
                 e.getCounterparty(),
                 e.getDescription(),
                 e.getAmount(),
                 e.getDirection(),
+                e.getFlowType(),
                 e.getStatus(),
                 e.getCreatedAt());
     }

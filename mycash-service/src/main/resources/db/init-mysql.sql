@@ -43,12 +43,16 @@ CREATE TABLE IF NOT EXISTS transactions (
     user_id BIGINT NOT NULL,
     source VARCHAR(32) NOT NULL COMMENT 'ALIPAY/WECHAT/MANUAL',
     transaction_no VARCHAR(128) NOT NULL,
+    order_no VARCHAR(128) NULL COMMENT '业务订单号，可关联支付与退款流水',
+    related_order_no VARCHAR(128) NULL COMMENT '退款/冲正关联的原订单号',
     transaction_time DATETIME(6) NOT NULL,
+    accounting_time DATETIME(6) NOT NULL COMMENT '统计归属时间，退款可回冲原订单月份',
     category_id BIGINT NULL,
     counterparty VARCHAR(255) NULL,
     description VARCHAR(512) NULL,
     amount DECIMAL(19, 4) NOT NULL,
     direction VARCHAR(16) NOT NULL COMMENT 'INCOME/EXPENSE/NEUTRAL',
+    flow_type VARCHAR(32) NOT NULL DEFAULT 'PAYMENT' COMMENT 'PAYMENT/REFUND/TRANSFER/NEUTRAL/OTHER',
     status VARCHAR(64) NULL,
     raw_data TEXT NULL,
     created_at DATETIME(6) NOT NULL,
@@ -59,6 +63,78 @@ CREATE TABLE IF NOT EXISTS transactions (
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
+
+SET @ddl = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE transactions ADD COLUMN order_no VARCHAR(128) NULL COMMENT ''业务订单号，可关联支付与退款流水''',
+        'SELECT 1'
+    )
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'transactions'
+      AND column_name = 'order_no'
+);
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE transactions ADD COLUMN related_order_no VARCHAR(128) NULL COMMENT ''退款/冲正关联的原订单号''',
+        'SELECT 1'
+    )
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'transactions'
+      AND column_name = 'related_order_no'
+);
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE transactions ADD COLUMN accounting_time DATETIME(6) NULL COMMENT ''统计归属时间，退款可回冲原订单月份''',
+        'SELECT 1'
+    )
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'transactions'
+      AND column_name = 'accounting_time'
+);
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE transactions ADD COLUMN flow_type VARCHAR(32) NOT NULL DEFAULT ''PAYMENT'' COMMENT ''PAYMENT/REFUND/TRANSFER/NEUTRAL/OTHER''',
+        'SELECT 1'
+    )
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'transactions'
+      AND column_name = 'flow_type'
+);
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+UPDATE transactions
+SET accounting_time = transaction_time
+WHERE accounting_time IS NULL;
+
+UPDATE transactions
+SET order_no = transaction_no
+WHERE order_no IS NULL OR order_no = '';
+
+UPDATE transactions
+SET flow_type = CASE WHEN direction = 'NEUTRAL' THEN 'NEUTRAL' ELSE 'PAYMENT' END
+WHERE flow_type IS NULL OR flow_type = '';
 
 INSERT IGNORE INTO categories (id, parent_id, name, sort_order, is_system) VALUES
 (1, NULL, '餐饮美食', 1, 1),
@@ -73,3 +149,28 @@ INSERT IGNORE INTO categories (id, parent_id, name, sort_order, is_system) VALUE
 (10, NULL, '互助保障', 10, 1),
 (11, NULL, '公益捐赠', 11, 1),
 (12, NULL, '其他', 99, 1);
+
+UPDATE transactions
+SET direction = 'NEUTRAL',
+    flow_type = 'NEUTRAL'
+WHERE direction <> 'NEUTRAL'
+  AND (
+      raw_data LIKE '%不计收支%'
+      OR status LIKE '%关闭%'
+      OR status LIKE '%失败%'
+      OR status LIKE '%撤销%'
+      OR status LIKE '%取消%'
+      OR status LIKE '%作废%'
+      OR status LIKE '%超时%'
+  );
+
+UPDATE transactions
+SET flow_type = 'REFUND',
+    direction = 'INCOME'
+WHERE flow_type <> 'REFUND'
+  AND (
+      status LIKE '%退款%'
+      OR description LIKE '%退款%'
+      OR raw_data LIKE '%退款%'
+      OR raw_data LIKE '%退回%'
+  );

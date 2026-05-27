@@ -60,7 +60,10 @@ public class StatsService {
         for (StatsRawRow row : rows) {
             String d = row.getDirection();
             BigDecimal amt = row.getAmount() != null ? row.getAmount() : ZERO;
-            if ("EXPENSE".equals(d)) {
+            if ("REFUND".equals(row.getFlowType())) {
+                expense = expense.subtract(amt);
+                expenseCount++;
+            } else if ("EXPENSE".equals(d)) {
                 expense = expense.add(amt);
                 expenseCount++;
             } else if ("INCOME".equals(d)) {
@@ -88,7 +91,7 @@ public class StatsService {
         Map<String, TrendAgg> buckets = new TreeMap<>();
         for (StatsRawRow row : rows) {
             String period = formatPeriod(LocalDate.ofInstant(row.getTransactionTime(), ZONE), g);
-            buckets.computeIfAbsent(period, k -> new TrendAgg()).add(row.getAmount());
+            buckets.computeIfAbsent(period, k -> new TrendAgg()).add(effectiveAmount(row));
         }
         List<TrendPoint> series = new ArrayList<>();
         BigDecimal seriesTotal = ZERO;
@@ -113,7 +116,7 @@ public class StatsService {
                     row.getCategoryId() != null && row.getCategoryName() != null && !row.getCategoryName().isBlank()
                             ? row.getCategoryName()
                             : "未分类";
-            map.computeIfAbsent(key, k -> new CatAgg(name)).add(row.getAmount());
+            map.computeIfAbsent(key, k -> new CatAgg(name)).add(effectiveAmount(row));
         }
         BigDecimal sum = ZERO;
         for (CatAgg a : map.values()) {
@@ -155,6 +158,11 @@ public class StatsService {
                     "INVALID_GRANULARITY",
                     "granularity 须为 DAY / WEEK / MONTH / YEAR");
         }
+    }
+
+    private static BigDecimal effectiveAmount(StatsRawRow row) {
+        BigDecimal amount = row.getAmount() != null ? row.getAmount() : ZERO;
+        return "REFUND".equals(row.getFlowType()) ? amount.negate() : amount;
     }
 
     private static String formatPeriod(LocalDate d, Granularity g) {

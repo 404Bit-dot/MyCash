@@ -35,7 +35,7 @@ public class CategoryController {
     }
 
     private static CategoryResponse toResponse(Category c) {
-        boolean sys = c.getSystem() != null && c.getSystem();
+        boolean sys = c.getIsSystem() != null && c.getIsSystem();
         int sort = c.getSortOrder() != null ? c.getSortOrder() : 0;
         return new CategoryResponse(c.getId(), c.getParentId(), c.getName(), sort, sys);
     }

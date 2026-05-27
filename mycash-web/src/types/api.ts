@@ -37,17 +37,22 @@ export interface PingResponse {
 
 export type TxSource = 'ALIPAY' | 'WECHAT' | 'MANUAL'
 export type TxDirection = 'INCOME' | 'EXPENSE' | 'NEUTRAL'
+export type TxFlowType = 'PAYMENT' | 'REFUND' | 'TRANSFER' | 'NEUTRAL' | 'OTHER'
 
 export interface TransactionResponse {
   id: number
   source: string
   transactionNo: string
+  orderNo: string | null
+  relatedOrderNo: string | null
   transactionTime: string
+  accountingTime: string
   categoryId: number | null
   counterparty: string | null
   description: string | null
   amount: number
   direction: string
+  flowType: TxFlowType | string
   status: string | null
   createdAt: string
 }
@@ -81,7 +86,7 @@ export interface CategoryResponse {
   parentId: number | null
   name: string
   sortOrder: number
-  system: boolean
+  isSystem: boolean
 }
 
 export interface StatsOverviewResponse {

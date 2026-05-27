@@ -2,20 +2,49 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mycash.modules.stats.mapper.StatsMapper">
 
+    <sql id="effectiveFlowWhere">
+        AND (
+            t.status IS NULL
+            OR (
+                t.status NOT LIKE '%关闭%'
+                AND t.status NOT LIKE '%失败%'
+                AND t.status NOT LIKE '%撤销%'
+                AND t.status NOT LIKE '%取消%'
+                AND t.status NOT LIKE '%作废%'
+                AND t.status NOT LIKE '%超时%'
+            )
+        )
+        AND (
+            t.flow_type = 'REFUND'
+            OR t.direction = 'NEUTRAL'
+            OR
+            t.raw_data IS NULL
+            OR t.raw_data NOT LIKE '%不计收支%'
+        )
+    </sql>
+
     <select id="selectStatsRaw" resultType="com.mycash.modules.stats.entity.StatsRawRow">
-        SELECT t.transaction_time AS transactionTime,
+        SELECT t.accounting_time  AS transactionTime,
                t.amount           AS amount,
                t.category_id      AS categoryId,
                t.direction        AS direction,
+               t.flow_type        AS flowType,
                c.name             AS categoryName
         FROM transactions t
                  LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.user_id = #{userId}
-          AND t.transaction_time &gt;= #{from}
-          AND t.transaction_time &lt;= #{to}
-        <if test="direction != null and direction != ''">
-            AND t.direction = #{direction}
-        </if>
-        ORDER BY t.transaction_time
+          AND t.accounting_time &gt;= #{from}
+          AND t.accounting_time &lt;= #{to}
+        <include refid="effectiveFlowWhere"/>
+        <choose>
+            <when test="direction == 'EXPENSE'">
+                AND (t.direction = 'EXPENSE' OR t.flow_type = 'REFUND')
+            </when>
+            <when test="direction == 'INCOME'">
+                AND t.direction = 'INCOME'
+                AND t.flow_type &lt;&gt; 'REFUND'
+            </when>
+        </choose>
+        ORDER BY t.accounting_time
     </select>
 </mapper>

@@ -13,5 +13,5 @@ public class Category {
     private Long parentId;
     private String name;
     private Integer sortOrder;
-    private Boolean system;
+    private Boolean isSystem;
 }
